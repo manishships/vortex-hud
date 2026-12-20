@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 720" width="460" height="720" role="img" aria-label="Arc Reactor HUD Mockup">
+  <defs>
+    <radialGradient id="coreHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#33d6ff" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#33d6ff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#05080d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Window frame -->
+  <rect x="1" y="1" width="458" height="718" rx="12" fill="#05080d" stroke="#17324a" stroke-width="2"/>
+  <rect x="1" y="1" width="458" height="32" rx="12" fill="#0a131f"/>
+  <rect x="1" y="20" width="458" height="13" fill="#0a131f"/>
+  <line x1="1" y1="33" x2="459" y2="33" stroke="#12273a" stroke-width="1"/>
+  <text x="16" y="21" fill="#89aec4" font-family="Segoe UI, system-ui, sans-serif" font-size="12">J.A.R.V.I.S.</text>
+  <text x="442" y="21" text-anchor="end" fill="#5f7f8f" font-family="Consolas, monospace" font-size="12">—   □   ✕</text>
+
+  <!-- HUD Header (hud.py top frame) -->
+  <text x="20" y="64" fill="#33d6ff" font-family="Consolas, monospace" font-size="22" font-weight="bold">J.A.R.V.I.S.</text>
+  <text x="352" y="62" text-anchor="end" fill="#bfefff" font-family="Consolas, monospace" font-size="12">Sun 20 Dec  15:40</text>
+  <rect x="366" y="44" width="32" height="26" rx="5" fill="#0b1a26" stroke="#12384b" stroke-width="1"/>
+  <text x="382" y="62" text-anchor="middle" fill="#33d6ff" font-family="Segoe UI, sans-serif" font-size="14">🖐</text>
+  <rect x="406" y="44" width="32" height="26" rx="5" fill="#0b1a26" stroke="#12384b" stroke-width="1"/>
+  <text x="422" y="62" text-anchor="middle" fill="#bfefff" font-family="Segoe UI, sans-serif" font-size="13">📌</text>
+
+  <!-- Arc Reactor Halo + Geometry -->
+  <circle cx="230" cy="210" r="145" fill="url(#coreHalo)"/>
+  <g>
+    <path d="M 340.15 165.50 A 118.80 118.80 0 0 0 225.85 91.27" fill="none" stroke="#33d6ff" stroke-width="3" stroke-linecap="round"/><path d="M 119.85 254.50 A 118.80 118.80 0 0 0 234.15 328.73" fill="none" stroke="#33d6ff" stroke-width="3" stroke-linecap="round"/><path d="M 268.90 113.72 A 103.84 103.84 0 0 0 181.25 118.31" fill="none" stroke="#33d6ff" stroke-width="2" stroke-linecap="round"/><path d="M 191.10 306.28 A 103.84 103.84 0 0 0 278.75 301.69" fill="none" stroke="#33d6ff" stroke-width="2" stroke-linecap="round"/><path d="M 285.26 139.27 A 89.76 89.76 0 0 0 141.11 197.51" fill="none" stroke="#33d6ff" stroke-width="6" stroke-linecap="round"/><path d="M 174.74 280.73 A 89.76 89.76 0 0 0 318.89 222.49" fill="none" stroke="#33d6ff" stroke-width="6" stroke-linecap="round"/><line x1="303.32" y1="200.56" x2="312.92" y2="199.33" stroke="#33d6ff" stroke-width="2"/><line x1="303.84" y1="213.44" x2="309.11" y2="213.68" stroke="#0e3a4a" stroke-width="2"/><line x1="302.12" y1="226.21" x2="307.27" y2="227.37" stroke="#0e3a4a" stroke-width="2"/><line x1="298.21" y1="238.49" x2="307.14" y2="242.22" stroke="#33d6ff" stroke-width="2"/><line x1="292.23" y1="249.90" x2="296.67" y2="252.75" stroke="#0e3a4a" stroke-width="2"/><line x1="284.35" y1="260.10" x2="288.24" y2="263.68" stroke="#0e3a4a" stroke-width="2"/><line x1="274.83" y1="268.78" x2="280.70" y2="276.47" stroke="#33d6ff" stroke-width="2"/><line x1="263.94" y1="275.67" x2="266.37" y2="280.36" stroke="#0e3a4a" stroke-width="2"/><line x1="252.02" y1="280.56" x2="253.60" y2="285.60" stroke="#0e3a4a" stroke-width="2"/><line x1="239.44" y1="283.32" x2="240.67" y2="292.92" stroke="#33d6ff" stroke-width="2"/><line x1="226.56" y1="283.84" x2="226.32" y2="289.11" stroke="#0e3a4a" stroke-width="2"/><line x1="213.79" y1="282.12" x2="212.63" y2="287.27" stroke="#0e3a4a" stroke-width="2"/><line x1="201.51" y1="278.21" x2="197.78" y2="287.14" stroke="#33d6ff" stroke-width="2"/><line x1="190.10" y1="272.23" x2="187.25" y2="276.67" stroke="#0e3a4a" stroke-width="2"/><line x1="179.90" y1="264.35" x2="176.32" y2="268.24" stroke="#0e3a4a" stroke-width="2"/><line x1="171.22" y1="254.83" x2="163.53" y2="260.70" stroke="#33d6ff" stroke-width="2"/><line x1="164.33" y1="243.94" x2="159.64" y2="246.37" stroke="#0e3a4a" stroke-width="2"/><line x1="159.44" y1="232.02" x2="154.40" y2="233.60" stroke="#0e3a4a" stroke-width="2"/><line x1="156.68" y1="219.44" x2="147.08" y2="220.67" stroke="#33d6ff" stroke-width="2"/><line x1="156.16" y1="206.56" x2="150.89" y2="206.32" stroke="#0e3a4a" stroke-width="2"/><line x1="157.88" y1="193.79" x2="152.73" y2="192.63" stroke="#0e3a4a" stroke-width="2"/><line x1="161.79" y1="181.51" x2="152.86" y2="177.78" stroke="#33d6ff" stroke-width="2"/><line x1="167.77" y1="170.10" x2="163.33" y2="167.25" stroke="#0e3a4a" stroke-width="2"/><line x1="175.65" y1="159.90" x2="171.76" y2="156.32" stroke="#0e3a4a" stroke-width="2"/><line x1="185.17" y1="151.22" x2="179.30" y2="143.53" stroke="#33d6ff" stroke-width="2"/><line x1="196.06" y1="144.33" x2="193.63" y2="139.64" stroke="#0e3a4a" stroke-width="2"/><line x1="207.98" y1="139.44" x2="206.40" y2="134.40" stroke="#0e3a4a" stroke-width="2"/><line x1="220.56" y1="136.68" x2="219.33" y2="127.08" stroke="#33d6ff" stroke-width="2"/><line x1="233.44" y1="136.16" x2="233.68" y2="130.89" stroke="#0e3a4a" stroke-width="2"/><line x1="246.21" y1="137.88" x2="247.37" y2="132.73" stroke="#0e3a4a" stroke-width="2"/><line x1="258.49" y1="141.79" x2="262.22" y2="132.86" stroke="#33d6ff" stroke-width="2"/><line x1="269.90" y1="147.77" x2="272.75" y2="143.33" stroke="#0e3a4a" stroke-width="2"/><line x1="280.10" y1="155.65" x2="283.68" y2="151.76" stroke="#0e3a4a" stroke-width="2"/><line x1="288.78" y1="165.17" x2="296.47" y2="159.30" stroke="#33d6ff" stroke-width="2"/><line x1="295.67" y1="176.06" x2="300.36" y2="173.63" stroke="#0e3a4a" stroke-width="2"/><line x1="300.56" y1="187.98" x2="305.60" y2="186.40" stroke="#0e3a4a" stroke-width="2"/><path d="M 291.32 204.10 A 61.60 61.60 0 0 0 283.61 179.67" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 276.14 169.18 A 61.60 61.60 0 0 0 255.55 153.95" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 243.33 149.86 A 61.60 61.60 0 0 0 217.72 149.64" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 205.44 153.51 A 61.60 61.60 0 0 0 184.58 168.38" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 176.92 178.74 A 61.60 61.60 0 0 0 168.80 203.03" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 168.68 215.90 A 61.60 61.60 0 0 0 176.39 240.33" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 183.86 250.82 A 61.60 61.60 0 0 0 204.45 266.05" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 216.67 270.14 A 61.60 61.60 0 0 0 242.28 270.36" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 254.56 266.49 A 61.60 61.60 0 0 0 275.42 251.62" fill="none" stroke="#33d6ff" stroke-width="8.8"/><path d="M 283.08 241.26 A 61.60 61.60 0 0 0 291.20 216.97" fill="none" stroke="#33d6ff" stroke-width="8.8"/><circle cx="230" cy="210" r="43.1" fill="none" stroke="#0e3a4a" stroke-width="2"/><circle cx="230" cy="210" r="34.3" fill="#33d6ff" opacity="0.92"/><circle cx="230" cy="210" r="14.1" fill="#e6fbff"/>
+  </g>
+
+  <!-- State, Telemetry, Status Line -->
+  <text x="230" y="362" text-anchor="middle" fill="#33d6ff" font-family="Consolas, monospace" font-size="16" font-weight="bold">◉ SPEAKING</text>
+  <text x="230" y="384" text-anchor="middle" fill="#5fa8bf" font-family="Consolas, monospace" font-size="11.5">BAT 84% ⚡   CPU 18%   RAM 54%</text>
+  <text x="230" y="405" text-anchor="middle" fill="#ffcc33" font-family="Segoe UI, system-ui, sans-serif" font-size="11.5">📚 Physics · 32m left   🃏 5 cards due   🖐 gestures</text>
+
+  <!-- Conversation Log Box (#071119) -->
+  <rect x="18" y="422" width="424" height="214" rx="6" fill="#071119" stroke="#0e3a4a" stroke-width="1"/>
+  <text x="30" y="444" fill="#5f7f8f" font-family="Segoe UI, system-ui, sans-serif" font-size="11" font-style="italic">▸ Voice &amp; wake systems ... online · clap sensor armed</text>
+  <text x="30" y="463" fill="#5f7f8f" font-family="Segoe UI, system-ui, sans-serif" font-size="11" font-style="italic">▸ Memory core ... 14 memories loaded</text>
+  <text x="30" y="482" fill="#5f7f8f" font-family="Segoe UI, system-ui, sans-serif" font-size="11" font-style="italic">▸ Telegram uplink ... online</text>
+
+  <text x="30" y="510" fill="#33ff99" font-family="Segoe UI, system-ui, sans-serif" font-size="12" font-weight="bold">You: <tspan fill="#bfefff" font-weight="normal">Start a 45m Physics session and quiz me</tspan></text>
+  <text x="30" y="534" fill="#5f7f8f" font-family="Segoe UI, system-ui, sans-serif" font-size="11" font-style="italic">▸ start study: Physics</text>
+  <text x="30" y="553" fill="#5f7f8f" font-family="Segoe UI, system-ui, sans-serif" font-size="11" font-style="italic">▸ quiz next: Physics</text>
+
+  <text x="30" y="581" fill="#33d6ff" font-family="Segoe UI, system-ui, sans-serif" font-size="12" font-weight="bold">JARVIS: <tspan fill="#bfefff" font-weight="normal">45m Physics session started. Distraction</tspan></text>
+  <text x="30" y="599" fill="#bfefff" font-family="Segoe UI, system-ui, sans-serif" font-size="12">watch is active. First card: State Faraday&apos;s law of</text>
+  <text x="30" y="617" fill="#bfefff" font-family="Segoe UI, system-ui, sans-serif" font-size="12">electromagnetic induction.</text>
+
+  <!-- Input Row -->
+  <rect x="18" y="648" width="366" height="34" rx="5" fill="#071119" stroke="#0e3a4a" stroke-width="1"/>
+  <text x="30" y="670" fill="#3f6f7f" font-family="Segoe UI, system-ui, sans-serif" font-size="12">Ask anything or trigger a protocol...</text>
+  <rect x="392" y="648" width="50" height="34" rx="5" fill="#0e3a4a"/>
+  <text x="417" y="670" text-anchor="middle" fill="#33d6ff" font-family="Segoe UI, sans-serif" font-size="15">➤</text>
+
+  <!-- Bottom Hint -->
+  <text x="230" y="704" text-anchor="middle" fill="#3f6f7f" font-family="Consolas, monospace" font-size="10.5">Say &apos;Hey Jarvis&apos;  •  👏👏  •  Ctrl+Alt+J  •  or type here</text>
+</svg>

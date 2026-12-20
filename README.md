@@ -1,92 +1,161 @@
-# J.A.R.V.I.S. 🤍
+<div align="center">
 
-**A Hinglish + English voice assistant for Windows.** Talk to it in Hinglish (`JARVIS.bat`) or in English with a British "movie JARVIS" voice (`JARVIS_eng.bat`). It has a study mode (backlog planner, flashcards, board-style quizzes, notes from YouTube lectures), long-term memory, reminders, laptop control, and a Telegram link to your phone. Built as a personal project.
+<img src="assets/banner.svg" alt="VORTEX HUD — Local Windows Desktop Copilot" width="100%" />
 
-> Fan project. Not affiliated with Marvel or Disney.
+<p><strong>A local-first Windows AI desktop copilot with a spinning Arc Reactor HUD, voice &amp; gesture control, UI automation, FSRS study coach, and Telegram remote.</strong></p>
 
-Tumhara personal AI dost: padhai, reminders, hamesha ki memory, laptop control, aur phone (Telegram), Iron Man style.
+<p>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-f59e0b?style=flat-square&logo=windows&logoColor=ffd166&labelColor=0b1320" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/Python-3.12-f59e0b?style=flat-square&logo=python&logoColor=ffd166&labelColor=0b1320" alt="Python 3.12" />
+  <img src="https://img.shields.io/badge/Storage-Local%20SQLite%20WAL-f59e0b?style=flat-square&logo=sqlite&logoColor=ffd166&labelColor=0b1320" alt="Local SQLite WAL" />
+  <img src="https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square&labelColor=0b1320" alt="MIT License" />
+</p>
 
-## Setup
-**Chahiye:** Windows 10/11, Python 3.12, Microsoft Edge, mic (gestures ke liye webcam optional), internet.
+<br />
 
-```
-py -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-copy keys.env.example keys.env
-```
-1. `keys.env` me apni keys daalo. Sirf `GEMINI_API_KEY` zaroori hai, baaki optional.
-2. `config_local.py` banao aur apna naam aur shehar likho. Ye file git me nahi jaati:
-   ```python
-   USER_NAME = "Aman"
-   HOME_CITY = "Lucknow"
+<img src="assets/hud-preview.svg" alt="Arc Reactor HUD Interface Preview" width="430" />
+
+</div>
+
+---
+
+I built this because most desktop assistants either live inside a browser tab or get in the way while you're actually working. This one sits cleanly on your Windows desktop as a lightweight Tkinter Arc Reactor HUD, connects to a multimodal voice &amp; vision engine, and keeps your memory, study schedules, and reminders on disk in SQLite.
+
+Works out of the box in **Hinglish** (`JARVIS.bat`) or **English** (`JARVIS_eng.bat`) sharing the same local memory.
+
+---
+
+## Core Pillars
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>1. Hands-Free Control (Voice + Gestures)</h3>
+      <ul>
+        <li><strong>Multi-trigger wake:</strong> Say <code>"Hey Jarvis"</code> (offline wake word), clap twice, hit <code>Ctrl+Alt+J</code>, or type directly in the HUD.</li>
+        <li><strong>Interruptible speech:</strong> Audio ducking lowers background music/videos while listening, and you can interrupt replies mid-sentence.</li>
+        <li><strong>Webcam hand gestures:</strong> On-demand MediaPipe recognizer for ✌️ wake, ✋ play/pause, 👉/👈 track skip, 👍/👎 volume, and ✊ stop speaking (auto-offs when idle).</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>2. Smart Study Coach (FSRS + Planner)</h3>
+      <ul>
+        <li><strong>FSRS flashcards:</strong> Anki-style spaced repetition (<code>again</code> / <code>hard</code> / <code>good</code> / <code>easy</code>) with due-card counts right on the HUD status bar.</li>
+        <li><strong>Backlog &amp; mistake planner:</strong> Schedules daily lecture targets by exam weightage, logs weak chapters in a mistake diary, and generates mixed practice sets.</li>
+        <li><strong>Focus &amp; notes:</strong> Intent-guarded Pomodoro sessions with active-window distraction nudges, plus rendered Markdown + MathJax HTML notes saved locally.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>3. Persistent Local Memory &amp; Protocols</h3>
+      <ul>
+        <li><strong>SQLite WAL core:</strong> Conversations, facts, contacts, study logs, usage stats, and reminders live in a single local <code>jarvis_memory.db</code> file.</li>
+        <li><strong>Reminders &amp; timers:</strong> Exact timers and one-off or repeating (<code>daily</code> / <code>weekly</code>) reminders checked in the background.</li>
+        <li><strong>Custom protocols:</strong> Chain multi-step routines like <code>"night protocol"</code>, <code>"study protocol"</code>, or define your own from chat.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>4. Windows UI Automation + Telegram Remote</h3>
+      <ul>
+        <li><strong>Direct desktop control:</strong> Launch/close Start Menu apps, control volume, brightness, media keys, clipboard, files, and power state (<code>lock</code>, <code>sleep</code>, <code>shutdown</code>).</li>
+        <li><strong>UI Automation + Vision:</strong> Reads live foreground window controls (<code>screen_controls</code> / <code>click_control</code>) or falls back to screen-grab vision when needed.</li>
+        <li><strong>Telegram uplink:</strong> Pair your phone once via a 6-digit HUD code to send commands, voice notes, or photos remotely—and receive files, alerts, or screenshots back.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+<details>
+<summary><strong>Quickstart (3-step setup)</strong></summary>
+
+1. **Clone &amp; create a virtual environment (Windows 10/11, Python 3.12):**
+   ```powershell
+   git clone https://github.com/manishships/arc-pilot.git
+   cd arc-pilot
+   py -3.12 -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
    ```
-3. Pehli baar chalne pe "hey jarvis" wake word aur gesture model internet se download hote hain.
 
-## Chalana
-- **`JARVIS.bat`** ⭐: Iron Man HUD. Jagane ke 4 tareeke: **"Hey Jarvis"** bolo · **do baar taali** 👏👏 · **Ctrl+Alt+J** · neeche box me **likho**.
-  - JARVIS bol raha ho aur rokna ho: "Hey Jarvis" bolo ya Ctrl+Alt+J.
-  - Reactor ka rang: neela = standby, hara = sun raha, peela = soch raha, narangi = kaam kar raha.
-  - Peeli line: chal raha padhai session, due flashcards, silent mode.
-- **`JARVIS_eng.bat`** 🇬🇧: movie wala JARVIS. Shaant British aawaz (halke "AI system" effect ke saath), sirf English, butler style ("Yes, sir?", "Right away, sir."). Tum Hinglish me bologe tab bhi English me jawab dega.
-  - Hinglish JARVIS chal raha ho aur `JARVIS_eng` kholo, to woh khud band ho jata hai aur English wala aa jata hai (ulta bhi). Dono ki memory ek hi hai.
-  - Aawaz/effect: `config.py` me `ENGLISH_VOICE`, `ENGLISH_VOICE_FX`. Personality: `soul_en.md`.
-- `JARVIS (Voice).bat` / `JARVIS (Text).bat`: bina HUD wale modes.
-- `Auto Start ON.bat`: laptop on hote hi JARVIS chalu (band: `Auto Start OFF.bat`).
+2. **Configure local keys &amp; profile:**
+   ```powershell
+   copy keys.env.example keys.env
+   ```
+   - Add your multimodal AI engine API key (and optional speech/Telegram tokens) inside `keys.env`.
+   - Create `config_local.py` (gitignored) with your name, city, and target exam date:
+     ```python
+     USER_NAME = "Alex"
+     HOME_CITY = "Delhi"
+     BOARD_EXAM_DATE = "2027-02-15"
+     ```
 
-## Kya bol sakte ho
-| Bolo | Kya hoga |
+3. **Launch:**
+   - Double-click **`JARVIS.bat`** for the HUD (Hinglish) or **`JARVIS_eng.bat`** (English).
+   - Run **`Self Test.bat`** or **`Mic Test.bat`** anytime to verify mic levels, TTS, database state, and system tools.
+
+</details>
+
+<details>
+<summary><strong>Project Architecture</strong></summary>
+
+| Module | Responsibility |
 |---|---|
-| "Maths me Integration ke 6 lecture, 3D ke 4 baaki hain" | Backlog save (ek baar batao, chapter-wise) |
-| "Roz 4 ghante, plan bana do" / "Aaj kya padhun?" | CBSE weightage ke hisaab se roz ka plan (din chhoote to khud adjust) |
-| "Integration ke 2 lecture ho gaye" | Backlog ghatega, plan aage badhega |
-| "Physics chemistry ki practice karao" | Mixed board-style sawaal, ek-ek karke; galat wale galti-diary me |
-| "Weak chapters batao" | Galtiyon ka hisaab (concept / calculation / silly) |
-| "Gesture mode on" ya HUD ka 🖐 button | Webcam se: ✌️ JARVIS bulao · ✋ play/pause · 👋 agla/pichhla gaana · 👍👎 volume · ✊ chup |
-| "45 minute Physics padhna hai" | Timer + hisaab (bina tumhare bole session kabhi shuru nahi hota) |
-| "Electrostatics ke 10 flashcards bana do" → "Quiz lo" | Ek-ek sawaal, galat wale jaldi dobara (Anki wala schedule) |
-| "AC chapter ke notes bana do" | Notes page (formulas ke saath) browser me + Print/PDF |
-| Lecture ka **YouTube** link | Notes + flashcards + 5 board-style sawaal |
-| Doubt poochho | Pehle hint; "seedha answer do" bologe to poora solution |
-| "Study mode, 45 minute chemistry" | Timer, aur Insta/Shorts khole to halka sa yaad dilayega |
-| "Aaj screen time kitna gaya?" / "Review" (raat ko) | Sach-sach hisaab + kal ka plan |
-| "Maggi ka 2 minute timer" / "Roz 6 baje uthne ka reminder" | Second tak sahi timer / roz wala reminder |
-| "Lofi study music chalao" | YouTube Music pe bajega (check karta hai ki sach me baj raha hai) |
-| "Aaj ki news" / "Delhi ka mausam" | Taaza khabrein / mausam |
-| "Night protocol" / "Study protocol" / "Party protocol" | Ek baar me kai kaam (apne bhi bana sakte ho: "gaming protocol banao: ...") |
-| "British aawaz me bolo" | Movie wala JARVIS voice (bhasha Hinglish hi rahegi) |
-| "Rahul ko WhatsApp karo ki..." | Poochh ke bhejega, aur confirm karega ki gaya ✓ |
-| "Notes mere phone pe bhejo" / "Screenshot phone pe bhejo" | Telegram pe aa jayega |
-| "Mere baare me kya yaad hai?" / "Gym wali baat bhool jao" | Yaadein dekhna / mitaana |
-| "Silent mode on" | Khud se nahi bolega, sirf likhega |
-| "Calculator kholo, 12 times 8 karo" / "Screen pe ye error kya hai?" | Apps me khud kaam / screen dekh ke samjhana |
+| `jarvis.py` | Main entry point, tool registry (`ALL_TOOLS`), brain routing &amp; cooldown fallback, single-instance lock |
+| `hud.py` / `hud_app.py` | Tkinter Arc Reactor HUD, thread-safe UI queue, inbox worker loop, confirmation prompt &amp; alerts |
+| `brains.py` | Multimodal voice/vision/tool-calling engine wrappers with automatic backup routing |
+| `voice.py` | Speech synthesis (`edge-tts`), audio FX, mixer auto-recovery, wake word (`openWakeWord`), clap detector, STT |
+| `gestures.py` | On-demand MediaPipe webcam hand-gesture recognizer and wrist-swipe detector |
+| `pc_control.py` | Windows UI Automation, Start Menu apps, volume/brightness, screen vision, MathJax note generator, power actions |
+| `study.py` / `planner.py` | FSRS spaced-repetition scheduler, Pomodoro focus sessions, active-window screen-time tracker, backlog/mistake planner |
+| `memory.py` | Thread-safe SQLite WAL persistence (`jarvis_memory.db`), contacts, repeating reminders, protocols, RSS news &amp; search |
+| `proactive.py` | Startup briefing, battery thresholds, eye-break reminders, and evening review prompts |
+| `telegram_bot.py` | Long-polling Telegram client with 6-digit pairing, voice/photo handling, and remote confirmation |
+| `browser.py` | Dedicated Playwright browser session for web browsing, YouTube Music playback, and optional web chat |
 
-**Phone (Telegram):** Telegram pe @BotFather se apna bot banao, token `keys.env` me `TELEGRAM_BOT_TOKEN` me daalo. Pehli baar laptop ki HUD pe 6 digit ka code dikhega, woh apne bot ko bhejo. Phir text, voice note, ya question ki photo bhejo. (Laptop pe JARVIS chalu hona chahiye.)
+</details>
 
-## Settings
-- **`config.py`**: roz ke ghante, aawaz, taali on/off, waghera. Apna naam/shehar `config_local.py` me.
-- **`soul.md`**: JARVIS ki personality (Notepad me khol ke badal sakte ho).
-- **`keys.env`**: API keys. Ye file kisi ko mat bhejna.
+<details>
+<summary><strong>Voice &amp; Gesture Commands</strong></summary>
 
-## Dimaag
-Gemini main hai. Google busy ho to JARVIS khud **Groq** (backup) pe chala jata hai, aur 90 second baad Gemini dobara try karta hai. `config.py` me `BRAIN = "claude"` karke Claude bhi use kar sakte ho.
+**Triggers**
+- **Wake word:** `"Hey Jarvis"` (offline)
+- **Clap wake:** Double clap (`👏👏`) — ignores typing and speaker playback
+- **Global hotkey:** `Ctrl+Alt+J` (wakes when idle; stops speaking mid-reply)
+- **HUD bar:** Type directly in the bottom input box at any time
 
-## ⚠️ Safety, privacy, terms
-- **Laptop control:** JARVIS AI ko apps kholne, keys dabane, type karne, files kholne aur screen padhne deta hai. AI galti kar sakta hai, aur web pages ya messages me chhupe instructions (prompt injection) usse galat kaam karwa sakte hain. `config.py` me `ASK_BEFORE_RISKY = True` rakho: tab .exe/.bat jaisi files chalane, terminal kholne, ya bahar ki file phone pe bhejne se pehle JARVIS "haan" poochhega. Shutdown, restart, app band karna aur WhatsApp bhejna hamesha poochh ke hota hai.
-- **Telegram:** pairing ke baad phone se JARVIS ka poora control milta hai. Bot token kisi ko mat do.
-- **Data:** baatein, memory, screenshots, clipboard aur WhatsApp messages AI provider ko jaate hain. Free tier pe Google data ko review aur training ke liye use kar sakta hai, isliye sensitive cheezein mat bhejo. Gemini API ki terms 18+ users ke liye hain. Jo bhi AI provider use karo, uski terms khud padho.
-- **WhatsApp:** WhatsApp Web ko automate karna WhatsApp ki terms ke khilaaf hai, account ban ho sakta hai. Nahi chahiye to `WhatsApp Login.bat` mat chalao.
-- **Ye files kabhi share ya upload mat karna** (GitHub issues me bhi nahi): `keys.env`, `config_local.py`, `jarvis.log`, `jarvis_memory.db`, `browser_profile/`. Inme tumhari keys, baatein, contacts aur logged-in sessions hain.
+**Webcam Gestures** (toggle with the `🖐` HUD button or say `"gesture mode on"`)
 
-## Kuch gadbad lage
-1. **`Self Test.bat`**: 30 cheezein check karta hai. Ye asli API calls karta hai aur Edge kholta hai, par koi message nahi bhejta aur kuch permanently nahi badalta.
-2. **`Mic Test.bat`**: mic aur taali ka test.
-3. Har kaam `jarvis.log` me likha jaata hai. Ye sirf tumhare laptop pe rehta hai.
+| Gesture | Action |
+|---|---|
+| ✌️ Victory (hold 0.5s) | Wake and start listening |
+| ✋ Open palm (hold 0.7s) | Media Play / Pause |
+| 👉 / 👈 Wrist swipe | Next / Previous track |
+| 👍 / 👎 Thumb up / down | Volume `+10%` / `-10%` (hold to repeat) |
+| ✊ Closed fist | Interrupt &amp; stop speaking |
 
-`jarvis_memory.db` = JARVIS ki yaaddasht. Isko delete mat karna, kabhi-kabhi backup bana lena.
+**Example Prompts**
+- `"45 minute Physics session shuru karo"` / `"Quiz lo"` / `"Aaj ka plan kya hai?"`
+- `"Maths me 3D Geometry ke 4 lectures baaki hain"`
+- `"Calculator kholo aur 12 times 8 calculate karo"`
+- `"Night protocol chalao"` / `"Screen pe ye error samjhao"`
+- `"Screenshot phone pe bhejo"` / `"10 minute ka timer lagao"`
 
-## Credits and licenses
-- Code: MIT ([LICENSE](LICENSE)).
-- Wake word: [openWakeWord](https://github.com/dscripka/openWakeWord). Its pre-trained models (including "hey jarvis") are CC BY-NC-SA 4.0, so no commercial use.
-- Hand gestures: Google MediaPipe Gesture Recognizer model, downloaded on first use.
-- Voices: [edge-tts](https://github.com/rany2/edge-tts) (Microsoft Edge Read Aloud voices).
-- AI: Google Gemini, Groq, and optionally Anthropic Claude.
+</details>
+
+<details>
+<summary><strong>Privacy &amp; Local Storage</strong></summary>
+
+- **Everything personal stays on your disk:** Chat logs, facts, contacts, flashcards, study history, and screen-time metrics are stored only in `jarvis_memory.db` (SQLite WAL).
+- **Camera privacy:** The webcam is off by default, starts only on explicit gesture-mode toggle, processes frames locally in memory, and shuts off automatically after 10 minutes without a hand in frame.
+- **Safety confirmations:** Actions like closing apps, running `.exe`/`.bat` files, restarting/shutting down, or sending files outside `Documents/JARVIS` require explicit `yes/no` confirmation (`ASK_BEFORE_RISKY = True`).
+- **Git safety:** `keys.env`, `*.db*`, `*.log`, `config_local.py`, `browser_profile/`, `models/`, and `sounds/` are excluded in `.gitignore`.
+
+</details>
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
