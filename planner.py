@@ -44,7 +44,9 @@ CHAPTER_ALIASES = {
     "aldehydes": "aldehydes ketones and carboxylic acids", "carbonyl": "aldehydes ketones and carboxylic acids",
     "kinetics": "chemical kinetics", "integration": "integrals", "integral": "integrals", "aod": "application of derivatives",
     "derivatives": "application of derivatives", "aoi": "application of integrals", "continuity": "continuity and differentiability",
-    "differentiation": "continuity and differentiability", "de": "differential equations", "3d": "three dimensional geometry",
+    "differentiation": "continuity and differentiability", "de": "differential equations",
+    "3d": "three dimensional geometry", "3 d": "three dimensional geometry",
+    "3d geometry": "three dimensional geometry", "3 d geometry": "three dimensional geometry",
     "lpp": "linear programming", "itf": "inverse trigonometric functions", "inverse trigo": "inverse trigonometric functions",
     "relations": "relations and functions", "functions": "relations and functions",
 }

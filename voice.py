@@ -28,7 +28,9 @@ import lang
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-pygame.mixer.init(frequency=24000, size=-16, channels=1)
+_MIXER_ARGS = {"frequency": 24000, "size": -16, "channels": 1}
+_mixer_lock = threading.Lock()
+_mixer_state = {"device_id": None}
 log = logging.getLogger("jarvis")
 _recognizer = sr.Recognizer()
 _wake_model = None
@@ -39,6 +41,50 @@ _level = {"env": None, "start": 0.0}  # bolte waqt aawaz ka loudness (reactor is
 SOUNDS_DIR = Path(__file__).with_name("sounds")
 _own_sound = {"t": 0.0}  # JARVIS ne khud aawaz kab nikali (uski beep ko taali na samjho)
 STYLE = {"rate": "+0%", "pitch": "+0Hz", "fx": False}  # English JARVIS: thoda dheema, gehra + "AI system" effect
+
+
+def _default_output_id() -> str | None:
+    """Windows ke default audio output device ka ID (headphone/Bluetooth badle to pakadne ke liye)."""
+    try:
+        import comtypes
+        from pycaw.pycaw import AudioUtilities
+
+        try:
+            comtypes.CoInitialize()
+        except OSError:
+            pass
+        speakers = AudioUtilities.GetSpeakers()
+        return speakers.id if speakers else None
+    except Exception:
+        return None
+
+
+def _ensure_mixer(reinit: bool = False, check_device: bool = False) -> bool:
+    """pygame.mixer band ho ya audio device badal gaya ho to surakshit tareeke se dobara shuru karo."""
+    dev_id = _default_output_id() if check_device else None
+    with _mixer_lock:
+        if not reinit and dev_id and _mixer_state["device_id"] and dev_id != _mixer_state["device_id"]:
+            try:
+                if not pygame.mixer.get_init() or not pygame.mixer.music.get_busy():
+                    reinit = True
+                    log.info("Audio output device changed -> reinitializing mixer")
+            except pygame.error:
+                reinit = True
+        try:
+            if reinit and pygame.mixer.get_init():
+                pygame.mixer.quit()
+            if not pygame.mixer.get_init():
+                pygame.mixer.init(**_MIXER_ARGS)
+                _mixer_state["device_id"] = dev_id or _default_output_id()
+            elif _mixer_state["device_id"] is None and dev_id:
+                _mixer_state["device_id"] = dev_id
+            return bool(pygame.mixer.get_init())
+        except Exception as e:
+            log.warning("pygame.mixer init failed: %s", e)
+            return False
+
+
+_ensure_mixer()
 
 
 def _jarvis_fx(x: np.ndarray, sr: int = 24000) -> np.ndarray:
@@ -66,16 +112,23 @@ def _synth(text: str, voice: str, path_base: str) -> str:
     """Text -> audio file (style ke saath). Effect ho to WAV, warna MP3."""
     mp3 = path_base + ".mp3"
     edge_tts.Communicate(text, voice, rate=STYLE["rate"], pitch=STYLE["pitch"]).save_sync(mp3)
-    if not STYLE["fx"]:
+    if not STYLE["fx"] or not _ensure_mixer():
         return mp3
-    samples = pygame.sndarray.array(pygame.mixer.Sound(mp3))
+    try:
+        sound = pygame.mixer.Sound(mp3)
+    except pygame.error:
+        if not _ensure_mixer(reinit=True):
+            return mp3
+        sound = pygame.mixer.Sound(mp3)
+    samples = pygame.sndarray.array(sound)
     samples = samples[:, 0] if samples.ndim > 1 else samples
+    rate = (pygame.mixer.get_init() or (24000,))[0]
     wav = path_base + ".wav"
     with wave.open(wav, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(pygame.mixer.get_init()[0])
-        w.writeframes(_jarvis_fx(samples, pygame.mixer.get_init()[0]).tobytes())
+        w.setframerate(rate)
+        w.writeframes(_jarvis_fx(samples, rate).tobytes())
     os.remove(mp3)
     return wav
 
@@ -97,18 +150,29 @@ def prepare_phrase(text: str, voice: str) -> Path:
     return cached
 
 
+def _load_sound(path: str) -> pygame.mixer.Sound:
+    if not _ensure_mixer(check_device=True):
+        raise pygame.error("mixer not initialized")
+    try:
+        return pygame.mixer.Sound(path)
+    except pygame.error:
+        if not _ensure_mixer(reinit=True):
+            raise
+        return pygame.mixer.Sound(path)
+
+
 def say_quick(text: str, voice: str, wait: bool = True) -> None:
     """Chhote tay vaakya ('Yes, sir?', 'Right away, sir.') turant bolo. wait=False: saath-saath bajta hai (kaam nahi rukta)."""
     if not text:
         return
     try:
-        sound = pygame.mixer.Sound(str(prepare_phrase(text, voice)))
+        sound = _load_sound(str(prepare_phrase(text, voice)))
         _own_sound["t"] = time.time() + sound.get_length()
         channel = sound.play()
         while wait and channel is not None and channel.get_busy():
             time.sleep(0.03)
     except Exception as e:
-        print(f"(aawaz nahi aa payi: {e})")
+        log.warning("say_quick failed (%r): %s", text, e)
 
 
 # ======================= Sound effects =======================
@@ -149,9 +213,9 @@ def play(name: str) -> None:
     try:
         _make_sounds()
         _own_sound["t"] = time.time() + 0.5
-        pygame.mixer.Sound(str(SOUNDS_DIR / f"{name}.wav")).play()
-    except Exception:
-        pass
+        _load_sound(str(SOUNDS_DIR / f"{name}.wav")).play()
+    except Exception as e:
+        log.debug("sound effect %s failed: %s", name, e)
 
 
 # ======================= Bolna =======================
@@ -192,10 +256,13 @@ def speak(text: str, voice: str, interruptible: bool = False) -> bool:
 def _envelope(path: str):
     """Aawaz ka loudness har 40ms pe (reactor ke liye)."""
     try:
+        init = pygame.mixer.get_init()
+        if not init:
+            return None
         samples = pygame.sndarray.array(pygame.mixer.Sound(path)).astype(np.float32)
         if samples.ndim > 1:
             samples = samples.mean(axis=1)
-        step = int(pygame.mixer.get_init()[0] * 0.04)
+        step = max(1, int(init[0] * 0.04))
         rms = np.array([np.sqrt(np.mean(samples[i:i + step] ** 2)) for i in range(0, len(samples), step)])
         return rms / (rms.max() or 1)
     except Exception:
@@ -205,10 +272,27 @@ def _envelope(path: str):
 def level() -> float:
     """Abhi JARVIS kitni zor se bol raha hai (0..1)."""
     env = _level["env"]
-    if env is None or not pygame.mixer.music.get_busy():
+    try:
+        if env is None or not pygame.mixer.get_init() or not pygame.mixer.music.get_busy():
+            return 0.0
+    except pygame.error:
         return 0.0
     i = int((time.time() - _level["start"]) / 0.04)
     return float(env[i]) if 0 <= i < len(env) else 0.0
+
+
+def _play_music_path(path: str) -> None:
+    """Audio file chalao; mixer band ho ya device badla ho to reinit karke dobara try karo."""
+    if not _ensure_mixer(check_device=True):
+        raise pygame.error("mixer not initialized")
+    try:
+        pygame.mixer.music.load(path)
+        pygame.mixer.music.play()
+    except pygame.error:
+        if not _ensure_mixer(reinit=True):
+            raise
+        pygame.mixer.music.load(path)
+        pygame.mixer.music.play()
 
 
 def _speak(text: str, voice: str, interruptible: bool) -> bool:
@@ -228,7 +312,7 @@ def _speak(text: str, voice: str, interruptible: bool) -> bool:
                     break
                 files.put(path)
             except Exception as e:
-                print(f"(aawaz nahi aa payi: {e})")
+                log.exception("edge-tts failed (voice=%s, chunk=%d/%d): %s", voice, i + 1, len(pieces), e)
                 break
         files.put(None)
 
@@ -247,18 +331,27 @@ def _speak(text: str, voice: str, interruptible: bool) -> bool:
             try:
                 path = files.get(timeout=20)
             except queue.Empty:
+                log.warning("TTS audio queue timed out waiting for edge-tts")
                 break
             if path is None:
                 break
             played.append(path)
+            try:
+                _play_music_path(path)
+            except pygame.error as e:
+                log.warning("Audio playback failed after mixer reinit: %s", e)
+                break
             _level["env"] = _envelope(path)
-            pygame.mixer.music.load(path)
-            pygame.mixer.music.play()
             _level["start"] = time.time()
-            while pygame.mixer.music.get_busy() and not _stop_flag.is_set():
-                _own_sound["t"] = time.time()
-                time.sleep(0.03)
-            pygame.mixer.music.unload()
+            try:
+                while pygame.mixer.get_init() and pygame.mixer.music.get_busy() and not _stop_flag.is_set():
+                    _own_sound["t"] = time.time()
+                    time.sleep(0.03)
+                if pygame.mixer.get_init():
+                    pygame.mixer.music.unload()
+            except pygame.error as e:
+                log.warning("Audio playback interrupted by mixer error: %s", e)
+                break
     finally:
         _stop_flag.set()  # interrupt-watcher aur producer ko band karo
         _level["env"] = None
@@ -281,7 +374,8 @@ def stop_speaking() -> None:
     """Bolte hue JARVIS ko beech me chup karao (hotkey / 'Hey Jarvis' se)."""
     _stop_flag.set()
     try:
-        pygame.mixer.music.stop()
+        if pygame.mixer.get_init():
+            pygame.mixer.music.stop()
     except Exception:
         pass
 
@@ -352,19 +446,41 @@ def ducked():
                 pass
 
 
-def listen(language: str, report_silence: bool = True, timeout: float = 10, groq_key: str = "") -> str | None:
-    """Mic se ek baat suno aur text me badlo. Groq key ho to Whisper (Hinglish Roman me), warna Google. Na samjhe to None."""
+class _CancellableStream:
+    """sr.Microphone stream ko cancel() True hote hi EOF (b'') deke turant band karne ke liye."""
+
+    def __init__(self, stream, cancel):
+        self._stream = stream
+        self._cancel = cancel
+
+    def read(self, size):
+        if self._cancel():
+            return b""
+        return self._stream.read(size)
+
+    def close(self):
+        return self._stream.close()
+
+
+def listen(language: str, report_silence: bool = True, timeout: float = 10, groq_key: str = "",
+           cancel=None) -> str | None:
+    """Mic se ek baat suno aur text me badlo. Groq key ho to Whisper (Hinglish/English), warna Google. Na samjhe to None."""
     with ducked(), sr.Microphone() as source:
+        if cancel is not None and source.stream is not None:
+            source.stream = _CancellableStream(source.stream, cancel)
         print(">> Sun raha hoon... ab bolo")
         try:
             audio = _recognizer.listen(source, timeout=timeout, phrase_time_limit=90)  # lambi baat bhi poori suno
         except sr.WaitTimeoutError:
-            if report_silence:
+            if report_silence and not (cancel and cancel()):
                 print("   (10 second me koi aawaz nahi pakdi - mic ke paas aake thoda zor se bolo)")
             return None
+    if cancel and cancel():
+        return None
     print("   (samajh raha hoon...)")
     if groq_key:
-        text = groq_whisper(audio.get_wav_data(), groq_key)
+        lang_hint = language.split("-")[0].lower() if language else None
+        text = groq_whisper(audio.get_wav_data(), groq_key, language=lang_hint)
         if text:
             return text
     try:
@@ -377,22 +493,34 @@ def listen(language: str, report_silence: bool = True, timeout: float = 10, groq
         return None
 
 
-WHISPER_PROMPT_EN = "A conversation with JARVIS, an AI assistant. For example: Jarvis, what's the weather like? Play some music."
-WHISPER_PROMPT = ("Hinglish baatcheet JARVIS ke saath, Roman script me. Jaise: Jarvis, physics ka quiz lo. "
-                  "Rahul ko WhatsApp karo ki main late aaunga.")
-WHISPER_JUNK = ("thank you for watching", "thanks for watching", "subscribe", "subtitles by", "please like",
-                "rahul ko whatsapp karo ki main late aaunga", "physics ka quiz lo", "what's the weather like? play some music")
+WHISPER_PROMPT_EN = (
+    "JARVIS. Yes sir, no, okay, weather, volume, brightness, study, physics, chemistry, maths, "
+    "notes, timer, reminder, WhatsApp, YouTube."
+)
+WHISPER_PROMPT = (
+    "JARVIS, Boss. Haan, nahi, theek hai, bolo, batao, padhai, physics, chemistry, maths, "
+    "notes, timer, reminder, mausam, volume, brightness, WhatsApp, YouTube."
+)
+WHISPER_JUNK = (
+    "thank you for watching", "thanks for watching", "subscribe", "subtitles by", "please like",
+    "amara.org", "jarvis, boss. haan, nahi", "jarvis. yes sir, no, okay",
+)
 
 
-def groq_whisper(audio: bytes, key: str, filename: str = "a.wav", mime: str = "audio/wav") -> str | None:
-    """Groq ka free Whisper - Hindi-English mix (Hinglish) achhe se samajhta hai, aur Roman me likhta hai."""
+def groq_whisper(audio: bytes, key: str, filename: str = "a.wav", mime: str = "audio/wav",
+                 language: str | None = None) -> str | None:
+    """Groq ka free Whisper - Hindi-English mix (Hinglish) ya English, language hint ke saath."""
     import json
     import urllib.request
     import uuid
 
+    lang_code = (language or ("en" if lang.is_english() else "hi")).split("-")[0].lower()
+    if lang_code not in ("hi", "en"):
+        lang_code = "en" if lang.is_english() else "hi"
     boundary = uuid.uuid4().hex
     parts = []
-    for name, value in (("model", "whisper-large-v3-turbo"), ("response_format", "verbose_json"), ("temperature", "0"),
+    for name, value in (("model", "whisper-large-v3-turbo"), ("response_format", "verbose_json"),
+                        ("temperature", "0"), ("language", lang_code),
                         ("prompt", WHISPER_PROMPT_EN if lang.is_english() else WHISPER_PROMPT)):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
@@ -408,13 +536,16 @@ def groq_whisper(audio: bytes, key: str, filename: str = "a.wav", mime: str = "a
             data = json.load(r)
         text = (data.get("text") or "").strip()
         segments = data.get("segments") or []
-        if segments and sum(s.get("avg_logprob", 0) for s in segments) / len(segments) < -1.0:
-            log.info("STT discarded (low confidence): %r", text)  # shor ko shabd samajh liya tha
-            return None
+        if segments:
+            avg_lp = sum(s.get("avg_logprob", 0) for s in segments) / len(segments)
+            avg_ns = sum(s.get("no_speech_prob", 0) for s in segments) / len(segments)
+            if avg_lp < -1.0 or (avg_ns > 0.75 and avg_lp < -0.5):
+                log.info("STT discarded (low confidence lp=%.2f ns=%.2f): %r", avg_lp, avg_ns, text)
+                return None
     except Exception as e:
-        print(f"   (Groq nahi chala, Google se try: {e})")
+        log.warning("Groq Whisper failed, falling back to Google STT: %s", e)
         return None
-    low = text.lower().strip(" .!?")
+    low = text.lower().strip(" .!?।")
     if len(low) < 2 or any(junk in low for junk in WHISPER_JUNK):  # chuppi pe Whisper kabhi-kabhi kuch bhi bol deta hai
         return None
     return text

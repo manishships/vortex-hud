@@ -196,8 +196,12 @@ def set_reminder(text: str, due: str, repeat: str) -> str:
     repeat = repeat.strip().lower()
     if repeat and repeat not in REPEATS:
         return "Error: repeat '', 'daily' ya 'weekly' hona chahiye."
-    if when < datetime.now() - timedelta(minutes=1) and not repeat:
-        return f"Error: {due} to beet chuka hai. Aage ka time do."
+    current = datetime.now()
+    if when < current - timedelta(minutes=1):
+        if not repeat:
+            return f"Error: {due} to beet chuka hai. Aage ka time do."
+        while when < current - timedelta(minutes=1):
+            when += REPEATS[repeat]
     with _db() as db:
         rid = db.execute("INSERT INTO reminders (created, due, text, repeat) VALUES (?, ?, ?, ?)",
                          (now(), when.strftime(_TS), text.strip(), repeat)).lastrowid

@@ -510,12 +510,21 @@ def power_action(action: str) -> str:
     commands = {
         "shutdown": ["shutdown", "/s", "/t", "15"],
         "restart": ["shutdown", "/r", "/t", "15"],
-        "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+        "sleep": [
+            "powershell", "-NoProfile", "-Command",
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "[System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)",
+        ],
     }
     if action not in commands:
         return "action 'lock', 'sleep', 'shutdown' ya 'restart' hona chahiye."
     if not _confirm(f"Pakka laptop {action} kar doon?"):
         return "User ne mana kar diya."
+    if action == "sleep":
+        res = subprocess.run(commands["sleep"], capture_output=True, text=True, creationflags=NO_WINDOW)
+        if res.returncode != 0 or res.stdout.strip().lower() == "false":
+            return f"Sleep fail hua: {(res.stderr or res.stdout).strip() or 'Windows ne sleep allow nahi kiya.'}"
+        return "Laptop sleep ho gaya (wake hone par wapas online)."
     subprocess.run(commands[action])
     return f"{action} ho raha hai (shutdown/restart 15 second me; rokna ho to 'shutdown /a')."
 

@@ -34,7 +34,11 @@ class App:
             voice.STYLE.update(rate=config.ENGLISH_VOICE_RATE, pitch=config.ENGLISH_VOICE_PITCH, fx=config.ENGLISH_VOICE_FX)
         self.listen_lang = config.ENGLISH_LISTEN_LANGUAGE if self.english else config.LISTEN_LANGUAGE
         self.inbox: queue.Queue = queue.Queue()   # ("text", t) | ("wake",) | ("telegram"/"telegram_photo"/"telegram_voice", ...)
-        self.ui = hud.HUD("J.A.R.V.I.S." + ("  [EN]" if self.english else ""), on_text=lambda t: self.inbox.put(("text", t)),
+        self._confirm_waiter: queue.Queue | None = None
+        self._state = "sleeping"
+        self._state_lock = threading.Lock()
+        self._notify_lock = threading.Lock()
+        self.ui = hud.HUD("J.A.R.V.I.S." + ("  [EN]" if self.english else ""), on_text=self._on_text,
                           level=voice.level, status=self.status_line, hint=lang.t("hint"), on_hand=self.toggle_gestures)
         self.gestures = gestures.GestureController(self.on_gesture, config.GESTURE_AUTO_OFF_MINUTES)
         gestures.CONTROLLER = self.gestures
@@ -43,12 +47,24 @@ class App:
         self.acked = False
         self.bot = None
         self._due_cache = (0.0, 0)
-        jarvis.UI_STATE = self.ui.set_state
+        jarvis.UI_STATE = self.set_state
         jarvis.UI_STEP = self.show_step
         jarvis._instance["on_switch"] = self.shutdown_for_switch
         pc_control.CONFIRM = self.confirm
         self._setup_hotkey()
         self._setup_telegram()
+
+    def _on_text(self, text: str):
+        waiter = self._confirm_waiter
+        if waiter is not None:
+            waiter.put(("text", text))
+        else:
+            self.inbox.put(("text", text))
+
+    def set_state(self, state: str):
+        with self._state_lock:
+            self._state = state
+        self.ui.set_state(state)
 
     # ---------------- setup ----------------
     def _setup_hotkey(self):
@@ -160,26 +176,37 @@ class App:
 
     def speak(self, text: str, then: str = "sleeping", interruptible: bool = True) -> bool:
         """Bolo; 'Hey Jarvis' bolke beech me rok sakte ho. True = toka gaya."""
-        self.ui.set_state("speaking")
+        self.set_state("speaking")
         interrupted = voice.speak(text, memory.current_voice(), interruptible=interruptible)
         if interrupted:
             voice.play("wake")
             self.ui.say("info", lang.t("interrupted"))
             then = "listening"
-        self.ui.set_state(then)
+        self.set_state(then)
         return interrupted
 
     def notify(self, text: str, phone: bool = False, proactive_: bool = False):
-        """JARVIS khud se kuch bataye (reminder, alert). Silent mode me sirf likhe, bole nahi."""
+        """JARVIS khud se kuch bataye (reminder, alert). Active interaction ho to UI_STATE na bigade."""
         self.ui.say("JARVIS", text)
         if phone and self.bot:
             self.bot.send(f"🔔 {text}")
         if proactive_ and memory.get_setting("silent") == "1":
             voice.play("alert")
             return
-        self.ui.set_state("speaking")
-        voice.speak(text, memory.current_voice())  # doosre thread se - beech me tokna nahi (wake word worker ka hai)
-        self.ui.set_state("sleeping")
+        with self._notify_lock:
+            with self._state_lock:
+                active = self._state
+            if active != "sleeping":
+                if active not in ("listening", "speaking"):
+                    voice.play("alert")
+                return
+            self.ui.set_state("speaking")
+            try:
+                voice.speak(text, memory.current_voice())  # doosre thread se - beech me tokna nahi (wake word worker ka hai)
+            finally:
+                with self._state_lock:
+                    if self._state == "sleeping":
+                        self.ui.set_state("sleeping")
 
     def notify_phone(self, text: str):   # reminders, battery: phone pe bhi
         self.notify(text, phone=True, proactive_=True)
@@ -194,27 +221,57 @@ class App:
             answer_ = jarvis.yes_no(reply)
             log.info("CONFIRM (telegram) %r reply=%r -> %s", question, reply, answer_)
             return bool(answer_)
-        self.ui.say("JARVIS", f"{question} {lang.t('confirm_hint')}")
-        self.speak(lang.t("confirm_ask", q=question), then="listening", interruptible=False)
-        for _ in range(2):
-            heard = voice.listen(self.listen_lang, report_silence=False, groq_key=self.groq_key)
-            if heard is None and not self.inbox.empty() and self.inbox.queue[0][0] == "text":
-                heard = self.inbox.get()[1]
-            answer_ = jarvis.yes_no(heard)
-            log.info("CONFIRM %r heard=%r -> %s", question, heard, answer_)
-            if answer_ is not None:
-                self.ui.say(lang.t("you"), voice.to_roman(heard))
-                self.ui.set_state("working")
-                return answer_
-            self.speak(lang.t("confirm_retry"), then="listening", interruptible=False)
-        self.ui.set_state("working")
-        return False
+        confirm_q: queue.Queue = queue.Queue()
+        self._confirm_waiter = confirm_q
+        try:
+            self.ui.say("JARVIS", f"{question} {lang.t('confirm_hint')}")
+            self.speak(lang.t("confirm_ask", q=question), then="listening", interruptible=False)
+            for attempt in range(2):
+                source_kind = heard = None
+                if not confirm_q.empty():
+                    source_kind, heard = confirm_q.get_nowait()
+                else:
+                    cancelled = threading.Event()
+
+                    def listen_once(stop_flag=cancelled, out=confirm_q):
+                        spoken_text = None
+                        try:
+                            spoken_text = voice.listen(
+                                self.listen_lang, report_silence=False, groq_key=self.groq_key, cancel=stop_flag.is_set
+                            )
+                        except Exception as e:
+                            log.warning("confirm mic listen failed: %s", e)
+                        finally:
+                            if not stop_flag.is_set():
+                                out.put(("mic", spoken_text))
+
+                    listener = threading.Thread(target=listen_once, daemon=True)
+                    listener.start()
+                    source_kind, heard = confirm_q.get()
+                    cancelled.set()
+                    listener.join(timeout=1.5)
+                answer_ = jarvis.yes_no(heard)
+                if source_kind == "mic" and answer_ is None and not confirm_q.empty():
+                    source_kind, heard = confirm_q.get_nowait()
+                    answer_ = jarvis.yes_no(heard)
+                log.info("CONFIRM (%s) %r heard=%r -> %s", source_kind, question, heard, answer_)
+                if answer_ is not None:
+                    shown = heard if source_kind == "text" else voice.to_roman(heard)
+                    self.ui.say(lang.t("you"), shown)
+                    self.set_state("working")
+                    return answer_
+                if attempt == 0:
+                    self.speak(lang.t("confirm_retry"), then="listening", interruptible=False)
+            self.set_state("working")
+            return False
+        finally:
+            self._confirm_waiter = None
 
     # ---------------- baatcheet ----------------
     def handle(self, text: str, spoken: bool) -> bool:
         """True = JARVIS ne jawab diya, False = baat adhoori samjhi (chup hai, aage sun raha hai)."""
         self.ui.say(lang.t("you"), voice.to_roman(text) if spoken else text)
-        self.ui.set_state("thinking")
+        self.set_state("thinking")
         self.acked = False
         reply = jarvis.answer(self.brain, text, voice_mode=spoken)
         if not reply:
@@ -222,7 +279,7 @@ class App:
                 reply = jarvis.finish_turn(self.brain)
             else:
                 self.ui.say("info", lang.t("listening_more"))
-                self.ui.set_state("listening")
+                self.set_state("listening")
                 return False
         self.ui.say("JARVIS", reply)
         if spoken or len(reply) < 350:
@@ -234,17 +291,17 @@ class App:
     def conversation(self):
         """Jagne ke baad: jab tak user bolta rahe, sunte raho."""
         voice.play("wake")
-        self.ui.set_state("speaking")
+        self.set_state("speaking")
         voice.say_quick(lang.t("wake"), memory.current_voice())  # pehle se bana hua - turant
         first, pending = True, False
         while True:
-            self.ui.set_state("listening")
+            self.set_state("listening")
             heard = voice.listen(self.listen_lang, report_silence=first, timeout=4 if pending else 10,
                                  groq_key=self.groq_key)
             if not heard:
                 if pending:  # JARVIS chup tha aur user bhi ruk gaya -> ab jawab do
                     pending = False
-                    self.ui.set_state("thinking")
+                    self.set_state("thinking")
                     reply = jarvis.finish_turn(self.brain)
                     self.ui.say("JARVIS", reply)
                     self.speak(reply, then="listening")
@@ -260,7 +317,7 @@ class App:
 
     def handle_phone(self, kind: str, rest: list):
         self.source = "telegram"
-        self.ui.set_state("thinking")
+        self.set_state("thinking")
         self.acked = True  # phone se aaye kaam pe laptop pe "Right away, sir" bolne ki zarurat nahi
         try:
             image = None
@@ -284,7 +341,7 @@ class App:
             self.bot.send(jarvis.plain_text(reply))
         finally:
             self.source = "laptop"
-            self.ui.set_state("sleeping")
+            self.set_state("sleeping")
 
     # ---------------- start ----------------
     def boot_sequence(self):
@@ -343,7 +400,7 @@ class App:
             threading.Thread(target=self._prepare_phrases, daemon=True).start()
             self.boot_sequence()
             if config.MORNING_BRIEFING:
-                self.ui.set_state("thinking")
+                self.set_state("thinking")
                 try:
                     briefing = jarvis.ask_brain(self.brain, proactive.briefing_prompt(config.USER_NAME))
                 except Exception as e:
@@ -367,11 +424,11 @@ class App:
             except Exception:  # ek kaam fail -> JARVIS chalta rahe
                 log.exception("worker step failed")
                 self.ui.say("info", lang.t("step_error"))
-                self.ui.set_state("sleeping")
+                self.set_state("sleeping")
                 time.sleep(1)
 
     def _loop_once(self) -> bool:
-        self.ui.set_state("sleeping")
+        self.set_state("sleeping")
         trigger = voice.wait_for_wake_word(interrupt=lambda: not self.inbox.empty(), allow_clap=config.CLAP_WAKE)
         if trigger == "clap":
             self.ui.say("info", lang.t("clap"))

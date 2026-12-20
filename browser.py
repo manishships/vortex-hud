@@ -102,8 +102,19 @@ def _first_visible(page, selectors: list[str], timeout: float = 10):
 
 # ======================= WhatsApp =======================
 
-SEARCH_BOX = ['#side [contenteditable="true"]', 'input[aria-label*="Search" i]', '[role="textbox"][aria-label*="Search" i]']
-COMPOSE_BOX = ['#main footer [contenteditable="true"]', '#main [role="textbox"][aria-label*="message" i]', 'footer [contenteditable="true"]']
+SEARCH_BOX = [
+    '#side [contenteditable="true"]',
+    '[data-testid="chat-list-search"]',
+    '[role="textbox"][aria-label*="Search" i]',
+    'input[aria-label*="Search" i]',
+]
+COMPOSE_BOX = [
+    '#main footer [contenteditable="true"]',
+    '#main [data-testid="conversation-compose-box-input"]',
+    '#main [role="textbox"][aria-label*="message" i]',
+    '#main div[role="textbox"][contenteditable="true"]',
+    'footer [contenteditable="true"]',
+]
 
 
 SAFE_POPUP_BUTTONS = ("Continue", "OK", "Got it", "Not now", "Close", "Dismiss", "Skip")
@@ -118,11 +129,37 @@ def _dismiss_popups(page) -> None:
         for label in SAFE_POPUP_BUTTONS:
             button = dialog.first.get_by_role("button", name=label, exact=True)
             if button.count():
-                button.first.click(timeout=3000)
+                try:
+                    button.first.click(timeout=3000)
+                except Exception:
+                    pass
                 break
         else:
             page.keyboard.press("Escape")
-        time.sleep(0.8)
+        time.sleep(0.6)
+
+
+def _qr_visible(page) -> bool:
+    try:
+        return bool(page.evaluate("""() => {
+            const qr = document.querySelector('canvas[aria-label*="QR" i], [data-ref] canvas, [data-testid="qrcode"] canvas');
+            if (qr && qr.offsetParent !== null) return true;
+            const txt = (document.body && document.body.innerText) || '';
+            return /scan.*qr|link with phone number|steps to log in/i.test(txt) && !!document.querySelector('canvas');
+        }"""))
+    except Exception:
+        return False
+
+
+def _is_syncing(page) -> bool:
+    try:
+        return bool(page.evaluate("""() => {
+            const txt = (document.body && document.body.innerText) || '';
+            return /loading your chats|organizing|syncing|connecting|download.*messages/i.test(txt) ||
+                   !!document.querySelector('progress, [role="progressbar"]');
+        }"""))
+    except Exception:
+        return False
 
 
 def _whatsapp_ready():
@@ -130,40 +167,109 @@ def _whatsapp_ready():
     page = _page("web.whatsapp.com")
     if "web.whatsapp.com" not in page.url:
         page.goto(WHATSAPP_URL, wait_until="domcontentloaded")
-    deadline = time.time() + 60
+    start = time.time()
+    deadline = start + 60
+    qr_since = None
+    sync_extended = False
     while time.time() < deadline:
-        if page.locator("#pane-side").count():
-            time.sleep(1)
+        _dismiss_popups(page)
+        if page.locator("#pane-side").count() and _first_visible(page, SEARCH_BOX, timeout=0.3):
+            time.sleep(0.5)
             _dismiss_popups(page)
             return page, None
-        if page.locator('canvas[aria-label*="QR" i]').count():
-            return None, ("WhatsApp login nahi hai. JARVIS ki Edge window me QR code khula hai - user apne phone me "
-                          "WhatsApp > Linked devices > Link a device se scan kare (sirf ek baar). Phir dobara try karna.")
+        if _qr_visible(page):
+            if qr_since is None:
+                qr_since = time.time()
+            elif time.time() - qr_since >= 4:
+                return None, ("WhatsApp login nahi hai. JARVIS ki Edge window me QR code khula hai - user apne phone me "
+                              "WhatsApp > Linked devices > Link a device se scan kare (sirf ek baar). Phir dobara try karna.")
+        else:
+            qr_since = None
+            if not sync_extended and _is_syncing(page):
+                deadline = max(deadline, start + 90)
+                sync_extended = True
         time.sleep(0.5)
-    return None, "WhatsApp Web 60 second me load nahi hua (internet slow?)."
+    return None, "WhatsApp Web 60 second me load nahi hua (internet slow ya syncing atak gayi?)."
+
+
+def _collect_chat_titles(page) -> list[tuple[str, str]]:
+    """#pane-side se (saaf_naam, asli_title_attr) ki list ek atomic JS call me nikalo."""
+    try:
+        raw_titles = page.evaluate("""() => {
+            const out = [];
+            for (const el of document.querySelectorAll('#pane-side span[title]')) {
+                const t = el.getAttribute('title');
+                if (t) out.push(t);
+                if (out.length >= 50) break;
+            }
+            return out;
+        }""")
+    except Exception:
+        return []
+    seen, results = set(), []
+    for raw in raw_titles:
+        clean = raw.strip("\u202a\u202c ")
+        is_time_or_badge = bool(
+            re.match(r"^(?:\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?(?:\s*[ap]\.?m\.?)?|\d{1,4})$", clean, re.I)
+        )
+        if clean and clean not in seen and len(clean) <= 60 and "\n" not in clean and "is also in" not in clean \
+                and not is_time_or_badge:
+            seen.add(clean)
+            results.append((clean, raw))
+    return results
+
+
+def _click_chat_title(page, raw_title: str) -> bool:
+    """Asli title attribute se chat row pe click karo (emoji/virtual-list re-render ke bawajood)."""
+    for _ in range(3):
+        try:
+            clicked = page.evaluate("""(target) => {
+                const spans = document.querySelectorAll('#pane-side span[title]');
+                for (const s of spans) {
+                    if (s.getAttribute('title') === target) {
+                        const row = s.closest('[role="listitem"], [role="row"], [data-testid="cell-frame-container"]') || s;
+                        row.scrollIntoView({block: 'nearest'});
+                        return true;
+                    }
+                }
+                return false;
+            }""", raw_title)
+            if not clicked:
+                time.sleep(0.4)
+                continue
+            # Use exact title attribute match (supports emojis inside <img>)
+            idx = page.evaluate("""(target) => {
+                const spans = [...document.querySelectorAll('#pane-side span[title]')];
+                return spans.findIndex(s => s.getAttribute('title') === target);
+            }""", raw_title)
+            if idx >= 0:
+                page.locator("#pane-side span[title]").nth(idx).click(timeout=5000)
+                return True
+        except Exception:
+            time.sleep(0.4)
+    return False
 
 
 def _open_chat_by_name(page, name: str):
     """Search box me naam likh ke sabse milta-julta chat kholo. Lautao: (chat ka naam, error)."""
+    _dismiss_popups(page)
     box = _first_visible(page, SEARCH_BOX, timeout=10)
     if not box:
         return None, "WhatsApp ka search box nahi mila."
     box.click()
     page.keyboard.press("Control+A")
     page.keyboard.press("Backspace")
-    page.keyboard.type(name, delay=40)
-    time.sleep(2)
-    titles = page.locator("#pane-side span[title]")
-    names = []
-    for i in range(min(titles.count(), 40)):
-        t = (titles.nth(i).get_attribute("title") or "").strip("\u202a\u202c ")
-        # chat ke naam chhote hote hain; lambe/multi-line title = message ka preview, time/date wale bhi chhodo
-        if t and t not in names and len(t) <= 60 and "\n" not in t and "is also in" not in t \
-                and not re.match(r"^[\d:/\s.,APMapm]+$", t):
-            names.append(t)
-    if not names:
+    page.keyboard.type(name, delay=35)
+    pairs = []
+    for _ in range(8):
+        time.sleep(0.5)
+        pairs = _collect_chat_titles(page)
+        if pairs:
+            break
+    if not pairs:
         page.keyboard.press("Escape")
         return None, f"'{name}' naam ka koi chat nahi mila."
+    names = [clean for clean, _ in pairs]
     key = name.lower().strip()
     best = (next((n for n in names if n.lower() == key), None)
             or next((n for n in names if n.lower().startswith(key)), None)
@@ -171,16 +277,24 @@ def _open_chat_by_name(page, name: str):
     if not best:
         page.keyboard.press("Escape")
         return None, f"'{name}' se exact chat nahi mila. Milte-julte: {names[:5]}"
-    page.locator("#pane-side span[title]").filter(has_text=best).first.click()
+    raw_title = next(raw for clean, raw in pairs if clean == best)
+    if not _click_chat_title(page, raw_title):
+        return None, f"'{best}' chat list me badal gaya ya click nahi ho paya."
     if not _first_visible(page, COMPOSE_BOX, timeout=10):
         return None, f"'{best}' ka chat khula nahi."
     return best, None
 
 
 def _open_chat_by_number(page, number: str):
+    # Pehle existing WhatsApp session me hi last 10 digits / number search karo (bina poora page reload kiye)
+    short = number[-10:] if len(number) >= 10 else number
+    chat, _ = _open_chat_by_name(page, short)
+    if chat:
+        return chat, None
     page.goto(f"{WHATSAPP_URL}/send?phone={number}", wait_until="domcontentloaded")
     deadline = time.time() + 45
     while time.time() < deadline:
+        _dismiss_popups(page)
         if _first_visible(page, COMPOSE_BOX, timeout=0.5):
             return f"+{number}", None
         dialog = page.locator('[role="dialog"]')
@@ -194,9 +308,29 @@ def _open_chat_by_number(page, number: str):
 MESSAGE = "#main [data-pre-plain-text]"
 
 
+def _compose_text(box) -> str:
+    """Compose box ka text (emoji <img> ke alt text samet)."""
+    try:
+        return box.evaluate(
+            """(el) => {
+                const clone = el.cloneNode(true);
+                for (const img of clone.querySelectorAll('img[alt]')) {
+                    img.replaceWith(img.getAttribute('alt') || '');
+                }
+                return (clone.innerText || clone.textContent || '').trim();
+            }"""
+        )
+    except Exception:
+        return (box.inner_text() or "").strip()
+
+
 def _bubbles_containing(page, snippet: str) -> int:
     return page.evaluate(
-        "(s) => [...document.querySelectorAll('#main [data-pre-plain-text]')].filter(e => e.innerText.includes(s)).length",
+        """(s) => {
+            const nodes = [...document.querySelectorAll('#main [data-pre-plain-text]')];
+            if (!s) return nodes.length;
+            return nodes.filter(e => e.innerText.includes(s)).length;
+        }""",
         snippet,
     )
 
@@ -217,6 +351,7 @@ def whatsapp_message(to: str, message: str, send: bool, number: str | None = Non
     if err:
         return err
 
+    _dismiss_popups(page)
     box = _first_visible(page, COMPOSE_BOX, timeout=10)
     if box is None:
         return "Chat khula par message box nahi mila. Kuch nahi bheja."
@@ -229,17 +364,18 @@ def whatsapp_message(to: str, message: str, send: bool, number: str | None = Non
         if i < len(lines) - 1:
             page.keyboard.press("Shift+Enter")
     time.sleep(0.5)
-    if message.strip()[:15] not in (box.inner_text() or ""):
+    snippet = _plain_snippet(message)
+    typed = _compose_text(box)
+    if not typed or (snippet and snippet[:10] not in typed):
         return "Message box me text nahi likha gaya, kuch gadbad hui. Kuch nahi bheja."
     if not send:
         return f"'{chat}' ke chat me message likh diya hai (bheja NAHI). User khud dekh ke Enter daba sakta hai."
 
-    snippet = _plain_snippet(message)
     before = _bubbles_containing(page, snippet)
     page.keyboard.press("Enter")
     deadline = time.time() + 15
     while time.time() < deadline:
-        if _bubbles_containing(page, snippet) > before and not (box.inner_text() or "").strip():
+        if _bubbles_containing(page, snippet) > before and not _compose_text(box):
             return f"'{chat}' ko message chala gaya ✓ (WhatsApp chat me dikh raha hai)."
         time.sleep(0.5)
     return f"Enter dabaya par confirm nahi ho paya ki '{chat}' ko message gaya. User screen pe check kare."
@@ -371,6 +507,10 @@ def play_music(query: str) -> str:
         if top.count() and top.first.is_visible():
             target = top.first
             break
+        row_play = page.locator("ytmusic-responsive-list-item-renderer ytmusic-play-button-renderer")
+        if row_play.count() and row_play.first.is_visible():
+            target = row_play.first
+            break
         links = page.locator("ytmusic-responsive-list-item-renderer .title-column a")
         for i in range(min(links.count(), 12)):
             if links.nth(i).is_visible() and links.nth(i).inner_text().strip():
@@ -380,13 +520,40 @@ def play_music(query: str) -> str:
     if target is None:
         return f"YouTube Music pe '{query}' ka koi gaana nahi mila."
     target.click()
-    for _ in range(30):  # 15 sec tak dekho ki sach me baj raha hai
-        state = page.evaluate("""() => { const v = document.querySelector('video');
+    start = time.time()
+    saw_ad = False
+    max_wait = 15
+    while time.time() - start < max_wait:  # ad chal raha ho to wait karo, ad ko gaana mat maano
+        state = page.evaluate("""() => {
+            const player = document.querySelector('#movie_player, .html5-video-player');
+            const adBadge = document.querySelector(
+                '.ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-simple-ad-badge, .ytp-ad-badge, .ytp-ad-text'
+            );
+            const ad = Boolean(
+                (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) ||
+                (adBadge && adBadge.offsetParent !== null)
+            );
+            const v = document.querySelector('video');
             const m = navigator.mediaSession && navigator.mediaSession.metadata;
-            return {playing: !!v && !v.paused && v.currentTime > 0.3, title: m ? m.title : '', artist: m ? m.artist : ''}; }""")
-        if state["playing"]:
+            const barTitle = document.querySelector('ytmusic-player-bar .title')?.textContent?.trim() || '';
+            const barArtist = document.querySelector('ytmusic-player-bar .byline a, ytmusic-player-bar .byline')?.textContent?.trim() || '';
+            const title = (m && m.title ? m.title.trim() : '') || barTitle;
+            const artist = (m && m.artist ? m.artist.trim() : '') || barArtist;
+            return {
+                ad,
+                playing: !ad && !!v && !v.paused && v.currentTime > 0.3 && Boolean(title),
+                title,
+                artist,
+            };
+        }""")
+        if state["ad"]:
+            saw_ad = True
+            max_wait = 45  # pre-roll ad khatam hone ke liye thoda zyada wait
+        elif state["playing"]:
             return f"Baj raha hai ✓: {state['title']} - {state['artist']}".strip(" -")
         time.sleep(0.5)
+    if saw_ad:
+        return "Gaana lagaya hai (abhi YouTube ad chal raha hai, ad ke baad apne aap bajega)."
     return "Gaana click kiya par bajna confirm nahi hua (shayad ad ya page slow hai) - user ek baar dekh le."
 
 

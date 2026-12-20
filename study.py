@@ -58,8 +58,20 @@ def _start_session(subject: str, minutes: int) -> str:
     return f"{subject} ka {minutes} min session shuru ({start:%H:%M} se {due:%H:%M} tak)."
 
 
+def _close_expired_sessions(db) -> None:
+    """Jin study sessions ka planned time beet chuka hai unhe DB me ended mark karo."""
+    current = datetime.now()
+    rows = db.execute("SELECT id, start, planned FROM study WHERE ended IS NULL").fetchall()
+    for sid, start, planned in rows:
+        begin = datetime.strptime(start, _TS)
+        cap = begin + timedelta(minutes=planned)
+        if current >= cap:
+            db.execute("UPDATE study SET ended = ? WHERE id = ?", (cap.strftime(_TS), sid))
+
+
 def _stop_session() -> str | None:
     with memory._db() as db:
+        _close_expired_sessions(db)
         row = db.execute("SELECT id, subject, start, planned, reminder_id FROM study WHERE ended IS NULL "
                          "ORDER BY id DESC LIMIT 1").fetchone()
         if not row:
@@ -94,6 +106,7 @@ def stop_study() -> str:
 def session_status() -> tuple[str, int] | None:
     """Abhi chal raha session: (subject, kitne minute bache) - warna None."""
     with memory._db() as db:
+        _close_expired_sessions(db)
         row = db.execute("SELECT subject, start, planned FROM study WHERE ended IS NULL ORDER BY id DESC LIMIT 1").fetchone()
     if not row:
         return None
@@ -121,6 +134,7 @@ def study_report(days: int) -> str:
     """
     since = (datetime.now() - timedelta(days=max(1, days) - 1)).strftime("%Y-%m-%d 00:00:00")
     with memory._db() as db:
+        _close_expired_sessions(db)
         rows = db.execute("SELECT subject, start, planned, ended FROM study").fetchall()
     per_subject, per_day = {}, {}
     for subject, start, planned, ended in rows:
