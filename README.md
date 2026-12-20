@@ -73,8 +73,8 @@ Works out of the box in **Hinglish** (`JARVIS.bat`) or **English** (`JARVIS_eng.
 
 1. **Clone &amp; create a virtual environment (Windows 10/11, Python 3.12):**
    ```powershell
-   git clone https://github.com/manishships/arc-pilot.git
-   cd arc-pilot
+   git clone https://github.com/manishships/vortex-hud.git
+   cd vortex-hud
    py -3.12 -m venv .venv
    .venv\Scripts\python -m pip install -r requirements.txt
    ```
