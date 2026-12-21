@@ -8,6 +8,7 @@ Settings:    config.py   |   Personality: soul.md   |   Gadbad: jarvis.log / Sel
 """
 
 import atexit
+import faulthandler
 import functools
 import json
 import logging
@@ -19,10 +20,20 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+if os.name == "nt" and not hasattr(sys, "coinit_flags"):
+    sys.coinit_flags = 0  # COM MTA: cross-thread GC Release() se 0x800401f0 / access violation bachane ke liye
+
 import config
 import lang
+lang.ensure_com_mta()
 
 HERE = Path(__file__).parent
+_crash_log = None
+try:
+    _crash_log = open(HERE / "jarvis_crash.log", "a", encoding="utf-8")
+    faulthandler.enable(file=_crash_log, all_threads=True)
+except Exception:
+    pass
 _handler = RotatingFileHandler(HERE / "jarvis.log", maxBytes=1_500_000, backupCount=2, encoding="utf-8")
 _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
 logging.basicConfig(level=logging.INFO, handlers=[_handler])
@@ -416,6 +427,7 @@ def _show_error(use_hud: bool, message: str):
 
 
 def main():
+    lang.ensure_com_mta()
     disable_console_freeze()
     for stream in (sys.stdout, sys.stderr, sys.stdin):
         if hasattr(stream, "reconfigure"):

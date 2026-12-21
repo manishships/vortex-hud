@@ -12,6 +12,7 @@ import logging
 import os
 import queue
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -25,6 +26,7 @@ import speech_recognition as sr
 
 import lang
 
+lang.ensure_com_mta()
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
@@ -46,13 +48,9 @@ STYLE = {"rate": "+0%", "pitch": "+0Hz", "fx": False}  # English JARVIS: thoda d
 def _default_output_id() -> str | None:
     """Windows ke default audio output device ka ID (headphone/Bluetooth badle to pakadne ke liye)."""
     try:
-        import comtypes
         from pycaw.pycaw import AudioUtilities
 
-        try:
-            comtypes.CoInitialize()
-        except OSError:
-            pass
+        lang.ensure_com_mta()
         speakers = AudioUtilities.GetSpeakers()
         return speakers.id if speakers else None
     except Exception:
@@ -75,7 +73,8 @@ def _ensure_mixer(reinit: bool = False, check_device: bool = False) -> bool:
                 pygame.mixer.quit()
             if not pygame.mixer.get_init():
                 pygame.mixer.init(**_MIXER_ARGS)
-                _mixer_state["device_id"] = dev_id or _default_output_id()
+                if dev_id:
+                    _mixer_state["device_id"] = dev_id
             elif _mixer_state["device_id"] is None and dev_id:
                 _mixer_state["device_id"] = dev_id
             return bool(pygame.mixer.get_init())
@@ -84,7 +83,7 @@ def _ensure_mixer(reinit: bool = False, check_device: bool = False) -> bool:
             return False
 
 
-_ensure_mixer()
+_ensure_mixer(check_device=False)
 
 
 def _jarvis_fx(x: np.ndarray, sr: int = 24000) -> np.ndarray:
@@ -108,18 +107,67 @@ def _jarvis_fx(x: np.ndarray, sr: int = 24000) -> np.ndarray:
     return (y * 32767).astype(np.int16)
 
 
+_edge_warned = {"logged": False}
+
+
+def _sapi_synth(text: str, voice_name: str, wav_path: str) -> None:
+    """Offline Windows Speech fallback jab edge-tts 403/offline ho."""
+    import subprocess
+
+    spoken = to_roman(text)
+    hint = ("Hazel" if "GB" in voice_name or "George" in voice_name
+            else "Zira" if "Female" in voice_name or "Neerja" in voice_name
+            else "David")
+    ps = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Name -like \"*$env:JARVIS_VOICE_HINT*\" } | Select-Object -First 1; "
+        "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
+        "$s.Rate = 1; "
+        "$s.SetOutputToWaveFile($env:JARVIS_TTS_OUT); "
+        "$s.Speak($env:JARVIS_TTS_TEXT); "
+        "$s.Dispose()"
+    )
+    env = {**os.environ, "JARVIS_TTS_TEXT": spoken, "JARVIS_TTS_OUT": wav_path, "JARVIS_VOICE_HINT": hint}
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ps],
+        env=env, check=True, capture_output=True, text=True, timeout=15,
+        creationflags=0x08000000,
+    )
+
+
 def _synth(text: str, voice: str, path_base: str) -> str:
-    """Text -> audio file (style ke saath). Effect ho to WAV, warna MP3."""
+    """Text -> audio file (style ke saath). edge-tts fail ho to Windows Speech fallback."""
+    if sys.is_finalizing():
+        raise RuntimeError("interpreter shutting down")
     mp3 = path_base + ".mp3"
-    edge_tts.Communicate(text, voice, rate=STYLE["rate"], pitch=STYLE["pitch"]).save_sync(mp3)
-    if not STYLE["fx"] or not _ensure_mixer():
-        return mp3
+    src_path = mp3
     try:
-        sound = pygame.mixer.Sound(mp3)
+        edge_tts.Communicate(text, voice, rate=STYLE["rate"], pitch=STYLE["pitch"]).save_sync(mp3)
+        _edge_warned["logged"] = False
+    except Exception as e:
+        try:
+            os.remove(mp3)
+        except OSError:
+            pass
+        if sys.is_finalizing() or "interpreter shutdown" in str(e).lower():
+            raise
+        if os.name != "nt":
+            raise
+        if not _edge_warned["logged"]:
+            log.warning("edge-tts failed (%s); falling back to Windows Speech", e)
+            _edge_warned["logged"] = True
+        src_path = path_base + (".raw.wav" if STYLE["fx"] else ".wav")
+        _sapi_synth(text, voice, src_path)
+
+    if not STYLE["fx"] or not _ensure_mixer():
+        return src_path
+    try:
+        sound = pygame.mixer.Sound(src_path)
     except pygame.error:
         if not _ensure_mixer(reinit=True):
-            return mp3
-        sound = pygame.mixer.Sound(mp3)
+            return src_path
+        sound = pygame.mixer.Sound(src_path)
     samples = pygame.sndarray.array(sound)
     samples = samples[:, 0] if samples.ndim > 1 else samples
     rate = (pygame.mixer.get_init() or (24000,))[0]
@@ -129,7 +177,8 @@ def _synth(text: str, voice: str, path_base: str) -> str:
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(_jarvis_fx(samples, rate).tobytes())
-    os.remove(mp3)
+    if src_path != wav:
+        os.remove(src_path)
     return wav
 
 
@@ -312,6 +361,8 @@ def _speak(text: str, voice: str, interruptible: bool) -> bool:
                     break
                 files.put(path)
             except Exception as e:
+                if sys.is_finalizing() or "interpreter shutdown" in str(e).lower():
+                    break
                 log.exception("edge-tts failed (voice=%s, chunk=%d/%d): %s", voice, i + 1, len(pieces), e)
                 break
         files.put(None)
@@ -421,10 +472,9 @@ def ducked():
     """Sunte waqt gaana/video/ad dheema - warna mic speaker ki aawaz ko user ki baat samajh leta hai (Alexa jaisa)."""
     lowered = []
     try:
-        import comtypes
         from pycaw.pycaw import AudioUtilities
 
-        comtypes.CoInitialize()
+        lang.ensure_com_mta()
         for s in AudioUtilities.GetAllSessions():
             if s.Process is None or s.ProcessId == os.getpid():
                 continue  # system sounds aur JARVIS ki apni aawaz nahi
@@ -444,6 +494,7 @@ def ducked():
                     vol.SetMasterVolume(before, None)
             except Exception:
                 pass
+        lowered.clear()
 
 
 class _CancellableStream:
@@ -621,6 +672,7 @@ def _speaker_busy() -> bool:
         from comtypes import CLSCTX_ALL
         from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 
+        lang.ensure_com_mta()
         meter = cast(AudioUtilities.GetSpeakers()._dev.Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None),
                      POINTER(IAudioMeterInformation))
         return meter.GetPeakValue() > 0.02

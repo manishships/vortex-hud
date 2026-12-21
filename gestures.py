@@ -58,7 +58,8 @@ class GestureController:
         ready = threading.Event()
         self._thread = threading.Thread(target=self._run, args=(ready,), daemon=True)
         self._thread.start()
-        ready.wait(20)
+        if not ready.wait(20):
+            return "Gesture mode start timeout (webcam ya model load hone me zyada time laga)."
         if self.error:
             return f"Gesture mode start nahi hua: {self.error}"
         return "Gesture mode ON: ✌️ bulao · ✋ play/pause · 👋 agla/pichhla · 👍👎 volume · ✊ chup."
@@ -72,10 +73,12 @@ class GestureController:
     def _run(self, ready: threading.Event):
         import cv2
         import mediapipe as mp
+        import numpy as np
         from mediapipe.tasks import python as mp_python
         from mediapipe.tasks.python import vision
 
         cap = None
+        recognizer = None
         try:
             options = vision.GestureRecognizerOptions(
                 base_options=mp_python.BaseOptions(model_asset_path=str(ensure_model())),
@@ -87,16 +90,22 @@ class GestureController:
                 if cap.isOpened() and cap.read()[0]:
                     break
                 cap.release()
+                cap = None
                 time.sleep(1)
+            if cap is None or not cap.isOpened():
+                raise RuntimeError("webcam nahi khuli (koi aur app use kar raha hai? ya privacy setting me camera band?)")
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
-            if not cap.isOpened():
-                raise RuntimeError("webcam nahi khuli (koi aur app use kar raha hai? ya privacy setting me camera band?)")
         except Exception as e:
             self.error = str(e)
             log.exception("gesture start failed")
             if cap is not None:
                 cap.release()
+            if recognizer is not None:
+                try:
+                    recognizer.close()
+                except Exception:
+                    pass
             ready.set()
             return
         self.running = True
@@ -104,49 +113,59 @@ class GestureController:
         log.info("gesture mode on")
         current, since, last_fire, last_seen = None, 0.0, 0.0, time.time()
         wrist = deque(maxlen=8)  # pichhle ~0.6 sec ki kalai ki position (jhatka pehchanne ke liye)
-        start = time.time()
+        start = time.monotonic()
+        last_ts = -1
         try:
             while not self._stop.is_set():
-                ok, frame = cap.read()
-                if not ok:
-                    time.sleep(0.1)
-                    continue
-                frame = cv2.flip(frame, 1)  # selfie jaisa: daayein = daayein
-                image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                result = recognizer.recognize_for_video(image, int((time.time() - start) * 1000))
-                now = time.time()
-                name = result.gestures[0][0].category_name if result.gestures else None
-                score = result.gestures[0][0].score if result.gestures else 0.0
-                if result.hand_landmarks:
-                    last_seen = now
-                    wrist.append((now, result.hand_landmarks[0][0].x))
-                    swipe = self._swipe(wrist)
-                    if swipe and now - last_fire > 1.2:
-                        self._fire(swipe)
-                        last_fire, current = now, None
-                        wrist.clear()
+                try:
+                    ok, frame = cap.read()
+                    if not ok:
+                        time.sleep(0.1)
                         continue
-                else:
-                    wrist.clear()
-                xs = [x for _, x in wrist]
-                still = len(xs) < 2 or max(xs) - min(xs) < 0.1  # ishaara tab maano jab haath ruka ho (jhatke ke beech nahi)
-                if name in HOLD and score > 0.6:
-                    if name != current:
-                        current, since = name, now
-                    elif still and now - since >= HOLD[name] and now - last_fire > (0.8 if name in REPEAT else 1.5):
-                        self._fire(EVENTS[name])
-                        last_fire = now
-                        if name not in REPEAT:
-                            since = now + 10  # ek baar - haath hatao phir dobara
-                else:
-                    current = None
-                if now - last_seen > self.auto_off:
-                    log.info("gesture mode auto-off (haath nahi dikha)")
-                    break
-                time.sleep(0.05)
+                    frame = cv2.flip(frame, 1)  # selfie jaisa: daayein = daayein
+                    rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    last_ts = max(last_ts + 1, int((time.monotonic() - start) * 1000))
+                    result = recognizer.recognize_for_video(image, last_ts)
+                    now = time.time()
+                    name = result.gestures[0][0].category_name if result.gestures else None
+                    score = result.gestures[0][0].score if result.gestures else 0.0
+                    if result.hand_landmarks:
+                        last_seen = now
+                        wrist.append((now, result.hand_landmarks[0][0].x))
+                        swipe = self._swipe(wrist)
+                        if swipe and now - last_fire > 1.2:
+                            self._fire(swipe)
+                            last_fire, current = now, None
+                            wrist.clear()
+                            continue
+                    else:
+                        wrist.clear()
+                    xs = [x for _, x in wrist]
+                    still = len(xs) < 2 or max(xs) - min(xs) < 0.1  # ishaara tab maano jab haath ruka ho (jhatke ke beech nahi)
+                    if name in HOLD and score > 0.6:
+                        if name != current:
+                            current, since = name, now
+                        elif still and now - since >= HOLD[name] and now - last_fire > (0.8 if name in REPEAT else 1.5):
+                            self._fire(EVENTS[name])
+                            last_fire = now
+                            if name not in REPEAT:
+                                since = now + 10  # ek baar - haath hatao phir dobara
+                    else:
+                        current = None
+                    if now - last_seen > self.auto_off:
+                        log.info("gesture mode auto-off (haath nahi dikha)")
+                        break
+                    time.sleep(0.05)
+                except Exception:
+                    log.exception("gesture frame error")
+                    time.sleep(0.15)
         finally:
             cap.release()
-            recognizer.close()
+            try:
+                recognizer.close()
+            except Exception:
+                pass
             self.running = False
             log.info("gesture mode off")
 

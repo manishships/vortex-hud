@@ -12,6 +12,8 @@ import traceback
 
 for stream in (sys.stdout, sys.stderr):
     stream.reconfigure(encoding="utf-8")
+if os.name == "nt" and not hasattr(sys, "coinit_flags"):
+    sys.coinit_flags = 0
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 HERE = os.path.dirname(os.path.abspath(__file__))
 

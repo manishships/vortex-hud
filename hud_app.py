@@ -39,7 +39,8 @@ class App:
         self._state_lock = threading.Lock()
         self._notify_lock = threading.Lock()
         self.ui = hud.HUD("J.A.R.V.I.S." + ("  [EN]" if self.english else ""), on_text=self._on_text,
-                          level=voice.level, status=self.status_line, hint=lang.t("hint"), on_hand=self.toggle_gestures)
+                          level=voice.level, status=self.status_line, hint=lang.t("hint"),
+                          on_hand=self.toggle_gestures, on_close=self._cleanup)
         self.gestures = gestures.GestureController(self.on_gesture, config.GESTURE_AUTO_OFF_MINUTES)
         gestures.CONTROLLER = self.gestures
         self.groq_key = os.environ.get("GROQ_API_KEY", "").strip()
@@ -110,6 +111,12 @@ class App:
         if bot.pair_code:
             self.ui.say("info", f"📱 Telegram pairing: @{name} → {bot.pair_code}")
         threading.Thread(target=bot.run, daemon=True).start()
+
+    def _cleanup(self):
+        voice.stop_speaking()
+        self.gestures.stop()
+        if self.bot:
+            self.bot.alive = False
 
     def shutdown_for_switch(self):
         """Doosri bhasha wala JARVIS khul raha hai - ye wala chupchaap band."""

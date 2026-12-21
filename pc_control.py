@@ -14,6 +14,8 @@ from pathlib import Path
 
 import psutil
 
+import lang
+
 # jarvis.py inhe set karta hai: CONFIRM(sawaal) -> True/False, VISION(jpeg_bytes, sawaal) -> jawab
 CONFIRM = None
 VISION = None
@@ -117,6 +119,7 @@ def set_volume(level: int) -> str:
     """
     from pycaw.pycaw import AudioUtilities
 
+    lang.ensure_com_mta()
     vol = AudioUtilities.GetSpeakers().EndpointVolume
     vol.SetMute(0, None)
     vol.SetMasterVolumeLevelScalar(max(0, min(level, 100)) / 100, None)
@@ -125,13 +128,9 @@ def set_volume(level: int) -> str:
 
 def change_volume(delta: int) -> int:
     """Volume ko delta se badhao/ghatao (gestures ke liye). Naya volume lautata hai."""
-    import comtypes
     from pycaw.pycaw import AudioUtilities
 
-    try:
-        comtypes.CoInitialize()  # doosre thread se bhi chale
-    except OSError:
-        pass
+    lang.ensure_com_mta()
     vol = AudioUtilities.GetSpeakers().EndpointVolume
     level = max(0, min(100, round(vol.GetMasterVolumeLevelScalar() * 100) + delta))
     vol.SetMute(0, None)
@@ -147,8 +146,17 @@ def mute(on: bool) -> str:
     """
     from pycaw.pycaw import AudioUtilities
 
+    lang.ensure_com_mta()
     AudioUtilities.GetSpeakers().EndpointVolume.SetMute(1 if on else 0, None)
     return "Mute kar diya." if on else "Unmute kar diya."
+
+
+def _set_sbc_mta() -> None:
+    import screen_brightness_control as sbc
+
+    lang.ensure_com_mta()
+    if hasattr(sbc, "windows"):
+        sbc.windows.COM_MODEL = 0
 
 
 def set_brightness(level: int) -> str:
@@ -159,6 +167,7 @@ def set_brightness(level: int) -> str:
     """
     import screen_brightness_control as sbc
 
+    _set_sbc_mta()
     sbc.set_brightness(max(5, min(level, 100)))
     return f"Brightness {level}% kar di."
 
@@ -283,6 +292,7 @@ def read_whatsapp(chat: str, count: int) -> str:
 # ---------------- Kisi bhi app ke buttons (Windows UI Automation) ----------------
 
 def _foreground_controls(limit: int = 80):
+    lang.ensure_com_mta()
     import uiautomation as auto
 
     win = auto.GetForegroundControl().GetTopLevelControl()
@@ -479,6 +489,7 @@ def system_status() -> str:
     import screen_brightness_control as sbc
     from pycaw.pycaw import AudioUtilities
 
+    _set_sbc_mta()
     b = psutil.sensors_battery()
     disk = psutil.disk_usage("C:\\")
     vol = AudioUtilities.GetSpeakers().EndpointVolume

@@ -26,8 +26,10 @@ STATES = {
 
 class HUD:
     def __init__(self, title: str, on_text, level=None, status=None, hint="'Hey Jarvis' bolo  •  Ctrl+Alt+J  •  ya yahan likho",
-                 on_hand=None):
+                 on_hand=None, on_close=None):
         self.on_text = on_text  # user ne box me kuch likha -> callback(text)
+        self.on_close = on_close
+        self._closing = False
         self.level = level or (lambda: 0.0)  # JARVIS ki aawaz ka loudness (reactor isse dhadakta hai)
         self.status = status or (lambda: "")  # "📚 Physics 32m · 🃏 5 due · 🔕" jaisi chhoti line
         self.voice_glow = 0.0
@@ -88,11 +90,13 @@ class HUD:
         self.log.tag_configure("info", foreground="#5f7f8f", font=("Segoe UI", 9, "italic"))
         self.log.configure(state="disabled")
 
+        self.root.protocol("WM_DELETE_WINDOW", self._request_close)
         self.root.after(30, self._tick)
 
     # ---- dusre threads se (thread-safe) ----
     def post(self, kind: str, *args):
-        self.events.put((kind, args))
+        if not self._closing:
+            self.events.put((kind, args))
 
     def set_state(self, state: str):
         self.post("state", state)
@@ -101,7 +105,19 @@ class HUD:
         self.post("line", who, text)
 
     def close(self):
-        self.post("quit")
+        self._closing = True
+        self.events.put(("quit", ()))
+
+    def _request_close(self):
+        if self._closing:
+            return
+        self._closing = True
+        if self.on_close:
+            try:
+                self.on_close()
+            except Exception:
+                pass
+        self.root.destroy()
 
     # ---- main thread ----
     def run(self):
@@ -137,6 +153,11 @@ class HUD:
             elif kind == "line":
                 self._append(*args)
             elif kind == "quit":
+                if self.on_close:
+                    try:
+                        self.on_close()
+                    except Exception:
+                        pass
                 self.root.destroy()
                 return
         now = time.time()

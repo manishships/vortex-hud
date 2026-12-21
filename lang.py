@@ -109,3 +109,20 @@ def t(key: str, **kwargs) -> str:
     if isinstance(value, list):
         value = random.choice(value) if value else ""
     return value.format(**kwargs) if kwargs else value
+
+
+def ensure_com_mta() -> None:
+    """Windows COM ko MTA mode me rakho taaki cross-thread GC Release() crash na kare."""
+    import os
+    import sys
+
+    if os.name != "nt":
+        return
+    if not hasattr(sys, "coinit_flags"):
+        sys.coinit_flags = 0
+    import comtypes
+
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError:
+        pass
